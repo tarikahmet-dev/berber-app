@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Randevu al</title>
+  <link rel="stylesheet" href="/styles/panel.css" />
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <a href="/">Ana sayfa</a>
+      <a href="/index.html#giris">Giriş / kayıt</a>
+    </nav>
+
+    <div id="cust-banner" class="cust-banner" aria-live="polite"></div>
+
+    <h1>Randevu al</h1>
+    <p class="sub" id="intro">
+      Berberin kullanıcı adını aratın; uygun saatler baloncuk olarak görünür. Giriş yapmış müşteriler rezervasyon
+      hesabınıza bağlanır (isteğe bağlı ad düzenleyebilirsiniz).
+    </p>
+
+    <div class="randevu-lookup">
+      <input
+        type="text"
+        id="nick-input"
+        placeholder="Berber kullanıcı adı"
+        autocomplete="off"
+        aria-label="Berber kullanıcı adı"
+      />
+      <button type="button" class="btn-sm" id="btn-load">Listele</button>
+    </div>
+
+    <div id="shop-title" class="sub" style="margin-top:0"></div>
+    <div id="err-box"></div>
+
+    <div id="schedule-wrap" hidden>
+      <h2 style="font-size:1rem;margin-bottom:0.75rem">Uygun saatler</h2>
+      <table class="schedule-table" aria-label="Randevu saatleri">
+        <thead>
+          <tr>
+            <th>Gün</th>
+            <th>Saatler</th>
+          </tr>
+        </thead>
+        <tbody id="days-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="modal" hidden role="dialog" aria-modal="true">
+    <div class="modal">
+      <h3 id="modal-title">Rezervasyon</h3>
+      <p class="section-hint" id="modal-slot" style="margin-top:0"></p>
+      <div class="field">
+        <label for="cust-name">Adınız</label>
+        <input id="cust-name" type="text" autocomplete="name" maxlength="120" />
+      </div>
+      <div class="field">
+        <label for="cust-phone">Telefon</label>
+        <input id="cust-phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="05xx xxx xx xx" />
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="cancel" id="modal-cancel">Vazgeç</button>
+        <button type="button" class="confirm" id="modal-ok">Randevuyu onayla</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const CUSTOMER_TOKEN_KEY = "customer_token";
+
+    const WEEKDAYS = [
+      { id: 1, label: "Pazartesi" },
+      { id: 2, label: "Salı" },
+      { id: 3, label: "Çarşamba" },
+      { id: 4, label: "Perşembe" },
+      { id: 5, label: "Cuma" },
+      { id: 6, label: "Cumartesi" },
+    ];
+
+    const nickInput = document.getElementById("nick-input");
+    const btnLoad = document.getElementById("btn-load");
+    const shopTitle = document.getElementById("shop-title");
+    const errBox = document.getElementById("err-box");
+    const scheduleWrap = document.getElementById("schedule-wrap");
+    const daysBody = document.getElementById("days-body");
+    const modal = document.getElementById("modal");
+    const modalSlot = document.getElementById("modal-slot");
+    const custName = document.getElementById("cust-name");
+    const custPhone = document.getElementById("cust-phone");
+    const modalCancel = document.getElementById("modal-cancel");
+    const modalOk = document.getElementById("modal-ok");
+
+    let currentNickname = "";
+    let selectedSlotId = null;
+    /** @type {string|null} */
+    let loggedCustomerNickname = null;
+
+    const custBanner = document.getElementById("cust-banner");
+
+    async function refreshCustomerSession() {
+      loggedCustomerNickname = null;
+      custBanner.classList.remove("visible");
+      custBanner.innerHTML = "";
+      const token = localStorage.getItem(CUSTOMER_TOKEN_KEY);
+      if (!token) return;
+      try {
+        const res = await fetch("/api/musteri/me", {
+          headers: { Authorization: "Bearer " + token },
+        });
+        if (!res.ok) {
+          localStorage.removeItem(CUSTOMER_TOKEN_KEY);
+          return;
+        }
+        const me = await res.json();
+        loggedCustomerNickname = me.nickname;
+        custBanner.innerHTML =
+          "<span>Hoş geldin <strong>@" +
+          escapeHtml(me.nickname) +
+          "</strong></span>" +
+          '<button type="button" class="btn-logout" id="cust-logout">Çıkış</button>';
+        custBanner.classList.add("visible");
+        document.getElementById("cust-logout").addEventListener("click", () => {
+          localStorage.removeItem(CUSTOMER_TOKEN_KEY);
+          loggedCustomerNickname = null;
+          custBanner.classList.remove("visible");
+          custBanner.innerHTML = "";
+        });
+      } catch {
+        localStorage.removeItem(CUSTOMER_TOKEN_KEY);
+      }
+    }
+
+    refreshCustomerSession();
+
+    function showErr(msg) {
+      errBox.innerHTML = msg
+        ? '<div class="msg err">' + escapeHtml(msg) + "</div>"
+        : "";
+    }
+
+    function escapeHtml(s) {
+      const d = document.createElement("div");
+      d.textContent = s;
+      return d.innerHTML;
+    }
+
+    function groupSlots(slots) {
+      const m = new Map();
+      for (let d = 1; d <= 6; d++) m.set(d, []);
+      for (const s of slots) {
+        const list = m.get(s.weekday);
+        if (list) list.push(s);
+      }
+      for (const list of m.values()) {
+        list.sort((a, b) => a.start.localeCompare(b.start));
+      }
+      return m;
+    }
+
+    function renderTable(slots) {
+      const byDay = groupSlots(slots);
+      daysBody.innerHTML = "";
+
+      for (const { id, label } of WEEKDAYS) {
+        const row = document.createElement("tr");
+        const dTd = document.createElement("td");
+        dTd.className = "day-name";
+        dTd.textContent = label;
+
+        const bTd = document.createElement("td");
+        const wrap = document.createElement("div");
+        wrap.className = "bubbles";
+
+        const list = byDay.get(id) || [];
+        if (list.length === 0) {
+          const em = document.createElement("span");
+          em.className = "empty-slots";
+          em.textContent = "—";
+          wrap.appendChild(em);
+        } else {
+          for (const s of list) {
+            const span = document.createElement("span");
+            const free = !s.booked;
+            span.className =
+              "bubble" + (free ? " pick" : " disabled");
+            span.textContent = s.start + " – " + s.end;
+            if (free) {
+              span.tabIndex = 0;
+              span.addEventListener("click", () => openModal(s));
+              span.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  openModal(s);
+                }
+              });
+            } else {
+              span.title = "Dolu";
+            }
+            wrap.appendChild(span);
+          }
+        }
+        bTd.appendChild(wrap);
+        row.appendChild(dTd);
+        row.appendChild(bTd);
+        daysBody.appendChild(row);
+      }
+    }
+
+    function openModal(slot) {
+      selectedSlotId = slot.id;
+      modalSlot.textContent =
+        (WEEKDAYS.find((w) => w.id === slot.weekday)?.label || "") +
+        " · " +
+        slot.start +
+        " – " +
+        slot.end;
+      custName.value = loggedCustomerNickname ? loggedCustomerNickname : "";
+      custPhone.value = "";
+      modal.hidden = false;
+      custName.focus();
+    }
+
+    function closeModal() {
+      modal.hidden = true;
+      selectedSlotId = null;
+    }
+
+    modalCancel.addEventListener("click", closeModal);
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeModal();
+    });
+
+    modalOk.addEventListener("click", async () => {
+      const name = custName.value.trim();
+      const phone = custPhone.value.trim();
+      if (name.length < 2) {
+        alert("Lütfen adınızı girin.");
+        return;
+      }
+      if (phone.length < 8) {
+        alert("Lütfen geçerli bir telefon girin.");
+        return;
+      }
+      if (!selectedSlotId) return;
+      modalOk.disabled = true;
+      try {
+        const headers = { "Content-Type": "application/json" };
+        const ct = localStorage.getItem(CUSTOMER_TOKEN_KEY);
+        if (ct) headers.Authorization = "Bearer " + ct;
+        const res = await fetch("/api/public/bookings", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            slotId: selectedSlotId,
+            customerName: name,
+            customerPhone: phone,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          alert(data.error || "Rezervasyon yapılamadı.");
+          modalOk.disabled = false;
+          return;
+        }
+        closeModal();
+        alert("Randevunuz oluşturuldu.");
+        await loadSchedule(currentNickname);
+      } catch (e) {
+        alert(e.message);
+      }
+      modalOk.disabled = false;
+    });
+
+    async function loadSchedule(nickname) {
+      showErr("");
+      const trimmed = nickname.trim();
+      if (!trimmed) {
+        showErr("Berber kullanıcı adını yazın.");
+        return;
+      }
+      currentNickname = trimmed;
+      const url =
+        "/api/public/barbers/" +
+        encodeURIComponent(trimmed) +
+        "/slots";
+      const res = await fetch(url);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        scheduleWrap.hidden = true;
+        showErr(data.error || "Berber bulunamadı.");
+        shopTitle.textContent = "";
+        return;
+      }
+      shopTitle.innerHTML =
+        "<strong>" +
+        escapeHtml(data.shopName) +
+        "</strong> · @" +
+        escapeHtml(data.nickname);
+      renderTable(data.slots || []);
+      scheduleWrap.hidden = false;
+    }
+
+    btnLoad.addEventListener("click", () => loadSchedule(nickInput.value));
+
+    const params = new URLSearchParams(location.search);
+    const qb = params.get("b");
+    if (qb) {
+      nickInput.value = qb;
+      loadSchedule(qb);
+    }
+  </script>
+</body>
+</html>

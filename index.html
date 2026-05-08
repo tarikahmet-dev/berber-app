@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Berber Randevu — Giriş</title>
+  <link rel="stylesheet" href="/styles/auth.css" />
+</head>
+<body>
+  <div class="auth-page">
+    <div class="auth-form-column">
+      <div class="auth-card">
+        <header class="brand">
+          <h1 class="brand-title">Berber Randevu</h1>
+          <p class="brand-sub" id="brand-sub">İşletmenizi yönetin veya randevu alın.</p>
+        </header>
+
+        <div class="role-switch" role="group" aria-label="Hesap türü">
+          <button type="button" class="role-btn active" data-role="barber">Berber</button>
+          <button type="button" class="role-btn" data-role="customer">Müşteri</button>
+        </div>
+
+        <!-- Giriş -->
+        <section id="login-view" class="auth-view">
+          <h2 class="auth-panel-title">Giriş yap</h2>
+          <form id="form-login" novalidate>
+            <div class="field">
+              <label for="login-nickname">Kullanıcı adı</label>
+              <input
+                id="login-nickname"
+                name="nickname"
+                type="text"
+                autocomplete="username"
+                required
+                minlength="2"
+                maxlength="64"
+                placeholder="Kullanıcı adınız"
+              />
+            </div>
+            <div class="field">
+              <label for="login-password">Şifre</label>
+              <input
+                id="login-password"
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                required
+                placeholder="Şifreniz"
+              />
+            </div>
+            <button type="submit" class="btn-primary">Giriş yap</button>
+          </form>
+
+          <div class="divider">veya</div>
+
+          <div class="box-outline">
+            Hesabın yok mu?
+            <button type="button" class="link" id="goto-register">Kayıt ol</button>
+          </div>
+        </section>
+
+        <!-- Kayıt -->
+        <section id="register-view" class="auth-view" hidden>
+          <h2 class="auth-panel-title">Kayıt ol</h2>
+          <form id="form-register" novalidate>
+            <div id="reg-barber-fields">
+              <div class="field">
+                <label for="reg-shop">Dükkan adı</label>
+                <input
+                  id="reg-shop"
+                  name="shopName"
+                  type="text"
+                  maxlength="200"
+                  placeholder="Örn. Ahmet Usta Berber"
+                />
+                <p class="field-hint">Aynı isimde birden fazla dükkan olabilir; tekil olması gerekmez.</p>
+              </div>
+            </div>
+            <div class="field">
+              <label for="reg-nickname">Kullanıcı adı</label>
+              <input
+                id="reg-nickname"
+                name="nickname"
+                type="text"
+                autocomplete="username"
+                required
+                minlength="2"
+                maxlength="64"
+                placeholder="Benzersiz kullanıcı adı"
+              />
+              <p class="field-hint" id="nick-hint">
+                Berber ve müşteri hesaplarında kullanıcı adı çakışamaz; giriş için kullanılır.
+              </p>
+            </div>
+            <div class="field">
+              <label for="reg-password">Şifre</label>
+              <input
+                id="reg-password"
+                name="password"
+                type="password"
+                autocomplete="new-password"
+                required
+                minlength="8"
+                placeholder="En az 8 karakter"
+              />
+            </div>
+            <button type="submit" class="btn-primary">Kayıt ol</button>
+          </form>
+
+          <div class="divider">veya</div>
+
+          <div class="box-outline">
+            Zaten hesabın var mı?
+            <button type="button" class="link" id="goto-login">Giriş yap</button>
+          </div>
+        </section>
+
+        <div id="msg" class="msg" hidden role="alert"></div>
+        <p class="auth-footer-note">
+          Müşteri olarak giriş yaptıktan sonra ana sayfadan veya
+          <a href="/randevu.html" style="color:#c9a962">randevu</a> sayfasından berber arayabilirsiniz.
+          Şifreler güvenli şekilde hashlenerek saklanır.
+        </p>
+      </div>
+    </div>
+
+    <div class="auth-visual-column">
+      <img
+        src="https://images.unsplash.com/photo-1503951914875-452162b0f3f1?auto=format&amp;fit=crop&amp;w=1600&amp;q=80"
+        alt=""
+        width="1600"
+        height="1067"
+        loading="eager"
+        fetchpriority="high"
+      />
+      <div class="auth-visual-overlay" aria-hidden="true"></div>
+    </div>
+  </div>
+
+  <script>
+    const BERBER_TOKEN_KEY = "berber_token";
+    const CUSTOMER_TOKEN_KEY = "customer_token";
+    const msgEl = document.getElementById("msg");
+    const loginView = document.getElementById("login-view");
+    const registerView = document.getElementById("register-view");
+    const brandSub = document.getElementById("brand-sub");
+    const regBarberFields = document.getElementById("reg-barber-fields");
+    const regShop = document.getElementById("reg-shop");
+
+    let accountRole = "barber";
+
+    function showMsg(text, kind) {
+      msgEl.hidden = false;
+      msgEl.textContent = text;
+      msgEl.className = "msg " + (kind === "ok" ? "ok" : "err");
+    }
+
+    function clearMsg() {
+      msgEl.hidden = true;
+      msgEl.textContent = "";
+      msgEl.className = "msg";
+    }
+
+    function setRoleButtons() {
+      document.querySelectorAll(".role-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.role === accountRole);
+      });
+      if (accountRole === "customer") {
+        brandSub.textContent = "Berber ara, uygun saati seç, randevunu oluştur.";
+        regBarberFields.hidden = true;
+        regShop.removeAttribute("required");
+      } else {
+        brandSub.textContent = "Dükkanınızı yönetin, müşterilerinizi ağırlayın.";
+        regBarberFields.hidden = false;
+        regShop.setAttribute("required", "required");
+      }
+    }
+
+    document.querySelectorAll(".role-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        accountRole = btn.dataset.role || "barber";
+        setRoleButtons();
+        clearMsg();
+      });
+    });
+
+    function showLogin() {
+      clearMsg();
+      loginView.hidden = false;
+      registerView.hidden = true;
+      history.replaceState(null, "", "#giris");
+    }
+
+    function showRegister() {
+      clearMsg();
+      loginView.hidden = true;
+      registerView.hidden = false;
+      history.replaceState(null, "", "#kayit");
+      setRoleButtons();
+    }
+
+    document.getElementById("goto-register").addEventListener("click", showRegister);
+    document.getElementById("goto-login").addEventListener("click", showLogin);
+
+    function routeHash() {
+      const h = (location.hash || "").toLowerCase();
+      if (h === "#kayit" || h === "#register") showRegister();
+      else showLogin();
+    }
+
+    window.addEventListener("hashchange", routeHash);
+    routeHash();
+    setRoleButtons();
+
+    document.getElementById("form-login").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearMsg();
+      const fd = new FormData(e.target);
+      const body = {
+        nickname: String(fd.get("nickname") || "").trim(),
+        password: fd.get("password"),
+      };
+      try {
+        if (accountRole === "customer") {
+          const res = await fetch("/api/musteri/giris", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.token) {
+            localStorage.setItem(CUSTOMER_TOKEN_KEY, data.token);
+            localStorage.removeItem(BERBER_TOKEN_KEY);
+            showMsg("Giriş başarılı, randevu sayfasına yönlendiriliyorsunuz…", "ok");
+            setTimeout(() => {
+              location.href = "/randevu.html";
+            }, 350);
+          } else {
+            showMsg(data.error || "Giriş yapılamadı.", "err");
+          }
+          return;
+        }
+
+        const res = await fetch("/api/berber/giris", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.token) {
+          localStorage.setItem(BERBER_TOKEN_KEY, data.token);
+          localStorage.removeItem(CUSTOMER_TOKEN_KEY);
+          showMsg("Giriş başarılı, panele yönlendiriliyorsunuz…", "ok");
+          setTimeout(() => {
+            location.href = "/panel.html";
+          }, 350);
+        } else {
+          showMsg(data.error || "Giriş yapılamadı.", "err");
+        }
+      } catch (err) {
+        showMsg("Sunucuya ulaşılamadı: " + err.message, "err");
+      }
+    });
+
+    document.getElementById("form-register").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearMsg();
+      const fd = new FormData(e.target);
+      const nickname = String(fd.get("nickname") || "").trim();
+      const password = fd.get("password");
+
+      try {
+        if (accountRole === "customer") {
+          const res = await fetch("/api/musteri/kayit", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ nickname, password }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            showMsg(data.error || "Kayıt yapılamadı.", "err");
+            return;
+          }
+          showMsg("Kayıt tamam. Giriş yapılıyor…", "ok");
+          const loginRes = await fetch("/api/musteri/giris", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ nickname, password }),
+          });
+          const loginData = await loginRes.json().catch(() => ({}));
+          if (loginRes.ok && loginData.token) {
+            localStorage.setItem(CUSTOMER_TOKEN_KEY, loginData.token);
+            localStorage.removeItem(BERBER_TOKEN_KEY);
+            setTimeout(() => {
+              location.href = "/randevu.html";
+            }, 400);
+          } else {
+            showMsg(
+              "Kayıt oluştu fakat otomatik giriş başarısız. Giriş sekmesinden deneyin.",
+              "err"
+            );
+            showLogin();
+          }
+          return;
+        }
+
+        const body = {
+          shopName: String(fd.get("shopName") || "").trim(),
+          nickname,
+          password,
+        };
+        const res = await fetch("/api/berber/kayit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          showMsg("Kayıt tamam. Giriş yapılıyor…", "ok");
+          const loginRes = await fetch("/api/berber/giris", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              nickname: body.nickname,
+              password: body.password,
+            }),
+          });
+          const loginData = await loginRes.json().catch(() => ({}));
+          if (loginRes.ok && loginData.token) {
+            localStorage.setItem(BERBER_TOKEN_KEY, loginData.token);
+            localStorage.removeItem(CUSTOMER_TOKEN_KEY);
+            setTimeout(() => {
+              location.href = "/panel.html";
+            }, 400);
+          } else {
+            showMsg(
+              "Kayıt oluştu fakat otomatik giriş başarısız. Manuel giriş deneyin.",
+              "err"
+            );
+            showLogin();
+          }
+        } else {
+          showMsg(data.error || "Kayıt yapılamadı.", "err");
+        }
+      } catch (err) {
+        showMsg("Sunucuya ulaşılamadı: " + err.message, "err");
+      }
+    });
+  </script>
+</body>
+</html>

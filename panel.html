@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Panel — Randevular</title>
+  <link rel="stylesheet" href="/styles/panel.css" />
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <a href="/">Ana sayfa</a>
+      <a href="/randevu.html" id="nav-booking">Müşteri randevu sayfası</a>
+      <button type="button" class="btn-logout" id="logout" hidden>Çıkış</button>
+    </nav>
+
+    <h1>İşletme paneli</h1>
+    <p class="sub" id="sub">Yükleniyor…</p>
+
+    <div id="profile" class="profile-card" hidden></div>
+
+    <div id="schedule-section" hidden>
+      <h2>Randevu aralıkları</h2>
+      <p class="section-hint">
+        Pazar kapalıdır (7 günlük takvimde yok). Her güne başlangıç–bitiş saati yazıp <strong>Ekle</strong> deyin;
+        her aralık tek müşterilik yer olur ve baloncuk olarak görünür. Dolu baloncuğu silerseniz müşteri rezervasyonu da iptal olur.
+      </p>
+      <div id="toast"></div>
+      <table class="schedule-table" aria-label="Haftalık randevu aralıkları">
+        <thead>
+          <tr>
+            <th>Gün</th>
+            <th>Uygun saatler</th>
+            <th>Yeni aralık ekle</th>
+          </tr>
+        </thead>
+        <tbody id="days-body"></tbody>
+      </table>
+    </div>
+
+    <div id="gate"></div>
+  </div>
+
+  <script>
+    const TOKEN_KEY = "berber_token";
+    const WEEKDAYS = [
+      { id: 1, label: "Pazartesi" },
+      { id: 2, label: "Salı" },
+      { id: 3, label: "Çarşamba" },
+      { id: 4, label: "Perşembe" },
+      { id: 5, label: "Cuma" },
+      { id: 6, label: "Cumartesi" },
+    ];
+
+    const gate = document.getElementById("gate");
+    const sub = document.getElementById("sub");
+    const profile = document.getElementById("profile");
+    const scheduleSection = document.getElementById("schedule-section");
+    const daysBody = document.getElementById("days-body");
+    const toast = document.getElementById("toast");
+    const logoutBtn = document.getElementById("logout");
+    const navBooking = document.getElementById("nav-booking");
+
+    function authHeaders() {
+      const t = localStorage.getItem(TOKEN_KEY);
+      return t ? { Authorization: "Bearer " + t } : {};
+    }
+
+    function showToast(text, ok) {
+      toast.innerHTML = "";
+      if (!text) return;
+      const el = document.createElement("div");
+      el.className = "msg " + (ok ? "ok" : "err");
+      el.textContent = text;
+      toast.appendChild(el);
+      setTimeout(() => {
+        el.remove();
+      }, 4200);
+    }
+
+    function escapeHtml(s) {
+      const d = document.createElement("div");
+      d.textContent = s;
+      return d.innerHTML;
+    }
+
+    function groupByWeekday(slots) {
+      const m = new Map();
+      for (let d = 1; d <= 6; d++) m.set(d, []);
+      for (const s of slots) {
+        const list = m.get(s.weekday);
+        if (list) list.push(s);
+      }
+      for (const list of m.values()) {
+        list.sort((a, b) => a.startMinutes - b.startMinutes);
+      }
+      return m;
+    }
+
+    function renderSchedule(slots, nickname) {
+      const byDay = groupByWeekday(slots);
+      daysBody.innerHTML = "";
+
+      const bookingUrl =
+        location.origin + "/randevu.html?b=" + encodeURIComponent(nickname);
+      navBooking.href = bookingUrl;
+
+      for (const { id, label } of WEEKDAYS) {
+        const row = document.createElement("tr");
+        const dayTd = document.createElement("td");
+        dayTd.className = "day-name";
+        dayTd.textContent = label;
+
+        const bubblesTd = document.createElement("td");
+        const bubbles = document.createElement("div");
+        bubbles.className = "bubbles";
+        const daySlots = byDay.get(id) || [];
+
+        if (daySlots.length === 0) {
+          const empty = document.createElement("span");
+          empty.className = "empty-slots";
+          empty.textContent = "Henüz aralık yok.";
+          bubbles.appendChild(empty);
+        } else {
+          for (const s of daySlots) {
+            const bubble = document.createElement("span");
+            bubble.className = "bubble" + (s.booked ? " booked" : "");
+            bubble.title = s.booked ? "Dolu — silerseniz rezervasyon iptal olur" : "Boş — müşteri seçebilir";
+            bubble.appendChild(
+              document.createTextNode(s.start + " – " + s.end)
+            );
+            const x = document.createElement("button");
+            x.type = "button";
+            x.className = "bubble-x";
+            x.setAttribute("aria-label", "Aralığı sil");
+            x.textContent = "×";
+            x.addEventListener("click", () =>
+              deleteSlot(s.id, s.booked)
+            );
+            bubble.appendChild(x);
+            bubbles.appendChild(bubble);
+          }
+        }
+        bubblesTd.appendChild(bubbles);
+
+        const addTd = document.createElement("td");
+        const form = document.createElement("div");
+        form.className = "add-slot";
+        const start = document.createElement("input");
+        start.type = "time";
+        start.step = 300;
+        start.value = "09:00";
+        const end = document.createElement("input");
+        end.type = "time";
+        end.step = 300;
+        end.value = "09:30";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn-sm";
+        btn.textContent = "Ekle";
+        btn.addEventListener("click", async () => {
+          await addSlot(id, start.value, end.value);
+        });
+        form.appendChild(start);
+        form.appendChild(end);
+        form.appendChild(btn);
+        addTd.appendChild(form);
+
+        row.appendChild(dayTd);
+        row.appendChild(bubblesTd);
+        row.appendChild(addTd);
+        daysBody.appendChild(row);
+      }
+
+      profile.querySelector(".share-line code").textContent = bookingUrl;
+    }
+
+    async function loadSlots(nickname) {
+      const res = await fetch("/api/berber/schedule/slots", {
+        headers: { ...authHeaders(), Accept: "application/json" },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Randevular yüklenemedi");
+      renderSchedule(data.slots || [], nickname);
+    }
+
+    async function addSlot(weekday, start, end) {
+      try {
+        const res = await fetch("/api/berber/schedule/slots", {
+          method: "POST",
+          headers: {
+            ...authHeaders(),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ weekday, start, end }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(data.error || "Eklenemedi", false);
+          return;
+        }
+        showToast("Aralık eklendi.", true);
+        const me = await fetch("/api/berber/me", {
+          headers: authHeaders(),
+        }).then((r) => r.json());
+        await loadSlots(me.nickname);
+      } catch (e) {
+        showToast(e.message, false);
+      }
+    }
+
+    async function deleteSlot(id, booked) {
+      const msg = booked
+        ? "Bu saatte müşteri randevusu var. Silmek rezervasyonu da iptal eder. Devam?"
+        : "Bu saat aralığını silmek istiyor musunuz?";
+      if (!confirm(msg)) return;
+      try {
+        const res = await fetch("/api/berber/schedule/slots/" + id, {
+          method: "DELETE",
+          headers: authHeaders(),
+        });
+        if (res.status === 204) {
+          showToast("Silindi.", true);
+          const me = await fetch("/api/berber/me", {
+            headers: authHeaders(),
+          }).then((r) => r.json());
+          await loadSlots(me.nickname);
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
+        showToast(data.error || "Silinemedi", false);
+      } catch (e) {
+        showToast(e.message, false);
+      }
+    }
+
+    logoutBtn.addEventListener("click", () => {
+      localStorage.removeItem(TOKEN_KEY);
+      location.href = "/index.html#giris";
+    });
+
+    (async () => {
+      const token = localStorage.getItem(TOKEN_KEY);
+      if (!token) {
+        gate.innerHTML =
+          '<p class="msg err">Oturum yok. <a href="/index.html#giris" style="color:#c9a962">Giriş yapın</a>.</p>';
+        sub.textContent = "";
+        return;
+      }
+
+      try {
+        const res = await fetch("/api/berber/me", {
+          headers: authHeaders(),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          localStorage.removeItem(TOKEN_KEY);
+          gate.innerHTML =
+            '<p class="msg err">' +
+            escapeHtml(data.error || "Oturum geçersiz") +
+            ' — <a href="/index.html#giris" style="color:#c9a962">Tekrar giriş</a></p>';
+          sub.textContent = "";
+          return;
+        }
+
+        sub.textContent = data.shopName + " — @" + data.nickname;
+        profile.hidden = false;
+        profile.innerHTML =
+          "<dl>" +
+          "<dt>Kullanıcı adı</dt><dd>" +
+          escapeHtml(data.nickname) +
+          "</dd>" +
+          "<dt>Dükkan</dt><dd>" +
+          escapeHtml(data.shopName) +
+          "</dd>" +
+          "</dl>" +
+          '<p class="share-line">Müşterilerin randevu alacağı bağlantı:<br /><code></code></p>';
+
+        scheduleSection.hidden = false;
+        logoutBtn.hidden = false;
+        await loadSlots(data.nickname);
+      } catch (err) {
+        sub.textContent = "";
+        gate.innerHTML =
+          '<p class="msg err">' + escapeHtml(err.message) + "</p>";
+      }
+    })();
+  </script>
+</body>
+</html>
